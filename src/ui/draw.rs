@@ -463,7 +463,7 @@ mod tests {
         app.entries = vec![
             Entry {
                 at: at(9, 12),
-                text: "started on the RBAC integration tests".into(),
+                text: "started on the parser integration tests".into(),
             },
             Entry {
                 at: at(11, 40),
@@ -492,12 +492,34 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "visual check: cargo test -- --ignored --nocapture readme"]
+    fn readme() {
+        let mut app = App::for_test(Config::default());
+        app.sessions_today = 4;
+        app.entries = vec![
+            Entry {
+                at: at(9, 12),
+                text: "started on the parser integration tests".into(),
+            },
+            Entry {
+                at: at(11, 40),
+                text: "standup — punting the migration to next sprint".into(),
+            },
+        ];
+        for ch in "fixed the timezone bug in the export job".chars() {
+            app.input.insert(ch);
+        }
+        app.tick = 5; // past the blink window
+        println!("{}", render(&mut app, 76, 22));
+    }
+
+    #[test]
     fn renders_the_main_screen() {
         let mut app = app_with_entries();
         let out = render(&mut app, 84, 28);
         println!("\n{out}\n");
         assert!(out.contains("belly"), "{out}");
-        assert!(out.contains("started on the RBAC integration tests"), "{out}");
+        assert!(out.contains("started on the parser integration tests"), "{out}");
         assert!(out.contains("summarise"), "{out}");
     }
 
@@ -506,11 +528,11 @@ mod tests {
         let mut app = app_with_entries();
         app.screen = Screen::Summary;
         app.stage = Stage::Ready;
-        app.summary = "*Platform*\n• Fixed the consultant login redirect\n• Landed the RBAC shared-permission refactor".into();
+        app.summary = "*Platform*\n• Fixed the timezone bug in the export job\n• Landed retries for webhook delivery".into();
         let out = render(&mut app, 84, 28);
         println!("\n{out}\n");
         assert!(out.contains("Slack-ready"), "{out}");
-        assert!(out.contains("consultant login redirect"), "{out}");
+        assert!(out.contains("timezone bug in the export job"), "{out}");
     }
 
     #[test]
@@ -527,7 +549,7 @@ mod tests {
         let mut app = app_with_entries();
         let out = render(&mut app, 84, 10);
         assert!(!out.contains("belly"), "frog should be hidden:\n{out}");
-        assert!(out.contains("started on the RBAC"), "{out}");
+        assert!(out.contains("started on the parser"), "{out}");
     }
 
     #[test]

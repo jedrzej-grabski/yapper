@@ -308,7 +308,7 @@ mod visual {
             for line in render(
                 &Mood::Eating {
                     frame: step,
-                    text: "fixed the consultant redirect".into(),
+                    text: "fixed the flaky upload test".into(),
                 },
                 0,
             ) {

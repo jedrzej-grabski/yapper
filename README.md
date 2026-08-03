@@ -3,23 +3,26 @@
 A frog that eats your work notes all day and spits out a Slack summary at the end of it.
 
 ```
-       .-.       .-.          belly    ▓▓▓▓▓░░░░░  5 yaps
-      ( o )     ( o )         sessions 4 today
-  .---------------------.     engine   claude CLI · claude-sonnet-5
- /                       \
-|       \_________/       |   waiting for more.
-|                         |
- \                       /
-  '---------------------'
-    //               \\
+        .-.       .-.          belly    ▓▓░░░░░░░░  2 yaps
+       ( o )     ( o )         sessions 4 today
+   .---------------------.     engine   claude CLI · claude-sonnet-5
+  /                       \
+ |       \_________/       |   waiting for more.
+ |                         |
+  \                       /
+   '---------------------'
+     //               \\
 
-┌ swallowed today · Mon 3 Aug ──────────────────────────────────────┐
-│09:12  started on the RBAC integration tests                       │
-│11:40  standup — agreed to punt the migration to next sprint       │
-└───────────────────────────────────────────────────────────────────┘
-┌───────────────────────────────────────────────────────────────────┐
-│❯ fixed the consultant login redirect                              │
-└───────────────────────────────────────────────────────────────────┘
+┌ swallowed today · Mon 3 Aug ─────────────────────────────────────────────┐
+│09:12  started on the parser integration tests                            │
+│11:40  standup — punting the migration to next sprint                     │
+│                                                                          │
+│                                                                          │
+│                                                                          │
+└──────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│❯ fixed the timezone bug in the export job                                │
+└──────────────────────────────────────────────────────────────────────────┘
  Enter feed it · ^S summarise · ^P prompt · ? help · ^C quit
 ```
 
@@ -83,11 +86,11 @@ Pick one at setup, change it later with `yapper config`:
 ## Without the TUI
 
 ```sh
-yapper log fixed the consultant login redirect   # append a note
-yapper summarize                                 # today's summary to stdout
-yapper summarize --date 2026-08-02 --copy        # a past day, to the clipboard
-yapper harvest                                   # what it found in your transcripts
-yapper config --show                             # where everything lives
+yapper log fixed the export job timezone bug     # append a note
+yapper summarize                                # today's summary to stdout
+yapper summarize --date 2026-08-02 --copy       # a past day, to the clipboard
+yapper harvest                                  # what it found in your transcripts
+yapper config --show                            # where everything lives
 ```
 
 `yapper summarize --post` sends straight to Slack. It cannot be unsent.
