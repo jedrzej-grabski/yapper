@@ -18,7 +18,7 @@ pub fn run() -> Result<Config> {
     writeln!(out, "       .-.       .-.")?;
     writeln!(out, "      ( o )     ( o )     yapper")?;
     writeln!(out, "  .---------------------.")?;
-    writeln!(out, " /                       \\   tell it what you are doing,")?;
+    writeln!(out, " /                       \\    tell it what you are doing,")?;
     writeln!(out, "|       \\_________/       |   it tells Slack at 6pm.")?;
     writeln!(out, " \\                       /")?;
     writeln!(out, "  '---------------------'")?;

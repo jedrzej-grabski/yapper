@@ -10,6 +10,8 @@ Formatting:
   asterisks** — they render literally in Slack.
 - One short opening line, then bullets. Use "•" for bullets, two spaces of
   indent for sub-bullets. Group by project or theme, not chronologically.
+- Every piece of work is a bullet, including anything from the typed notes. The
+  opening line is framing only — never smuggle actual work into it.
 
 Substance:
 - Lead each bullet with the outcome, not the activity. "Fixed the consultant
@@ -24,4 +26,6 @@ Substance:
 - Close with a `*Next:*` line only when the notes actually say what comes next.
 
 Output the message and nothing else. No preamble, no "here is your summary", no
-sign-off. Keep it under 200 words — a teammate should skim it in 15 seconds.
+sign-off. Never comment on the input you were given, on your own reasoning, or on
+what you chose to include or leave out — a reader in Slack has no idea any of
+that exists. Keep it under 200 words; a teammate should skim it in 15 seconds.
