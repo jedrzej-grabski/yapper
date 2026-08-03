@@ -43,7 +43,7 @@ Or from source:
 cargo install --git https://github.com/jedrzej-grabski/yapper
 ```
 
-First run asks three questions and writes them down. There is nothing else to set up.
+First run asks four questions and writes them down. There is nothing else to set up.
 
 ## How the summary gets written
 
@@ -56,9 +56,44 @@ Two things go in:
    the prompts *you* typed, and the repo and branch you were on. Not tool output,
    not Claude's replies, not file contents.
 
-Then one model call turns both into a Slack message. You can rewrite the
+Then one model call turns both into a structured brief — fixed sections, terse
+bullets, ticket refs and branches carried through verbatim:
+
+```
+*Daily Brief · Monday 3 Aug*
+
+*Shipped*
+• Consultant login redirect — fixed, merged to `main`
+
+*In progress*
+• `PRD1-6847` cross-tenant credential theft — confirmed valid, scoping fixes
+
+*Decisions*
+• Supplier migration punted to next sprint (standup)
+
+*Blocked*
+• m2m fix — waiting on staging creds
+```
+
+Empty sections are dropped, so most days use three or four. You can rewrite the
 instructions it follows at any time with `^P` — they live in
 `~/.config/yapper/system_prompt.md`, and `^R` in the editor restores the default.
+
+### Scoping it to work repos
+
+By default yapper summarises everything you touched. Set `only_repos` to keep side
+projects out of a work brief:
+
+```toml
+only_repos = ["Delve"]              # every repo under a Delve/ directory
+only_repos = ["Delve/platform"]     # just that subtree
+only_repos = ["Delve", "infra"]     # either
+```
+
+Patterns match on whole path components, so `Delve` matches
+`~/Repositories/Delve/platform` and its worktrees but never `~/src/Delvers`. A
+pattern containing a slash has to match consecutively. Check what a filter lets
+through with `yapper harvest`, and what it excludes with `yapper harvest --all`.
 
 ### Backends
 
@@ -90,6 +125,7 @@ yapper log fixed the export job timezone bug     # append a note
 yapper summarize                                # today's summary to stdout
 yapper summarize --date 2026-08-02 --copy       # a past day, to the clipboard
 yapper harvest                                  # what it found in your transcripts
+yapper harvest --all                            # ignore the repo filter
 yapper config --show                            # where everything lives
 ```
 
@@ -101,7 +137,7 @@ Everything is a plain file you can read, grep, edit or delete.
 
 | Path | What |
 | --- | --- |
-| `~/.config/yapper/config.toml` | backend, model, webhook. `0600`, since it may hold secrets. |
+| `~/.config/yapper/config.toml` | backend, model, repo filter, webhook. `0600`, since it may hold secrets. |
 | `~/.config/yapper/system_prompt.md` | the instructions the summariser follows |
 | `~/.local/share/yapper/entries/YYYY-MM-DD.jsonl` | your notes, one JSON object per line, append-only |
 | `~/.local/share/yapper/summaries/YYYY-MM-DD.md` | generated summaries |
