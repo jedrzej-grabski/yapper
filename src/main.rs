@@ -1,29 +1,31 @@
+mod clip;
 mod config;
 mod harvest;
 mod paths;
+mod slack;
 mod store;
+mod summary;
 
-fn main() -> anyhow::Result<()> {
-    let date = match std::env::args().nth(1) {
-        Some(raw) => raw.parse()?,
-        None => chrono::Local::now().date_naive(),
-    };
-    let digest = harvest::harvest_default(date)?;
-    println!(
-        "{} sessions, {} prompts, {} files scanned",
-        digest.sessions.len(),
-        digest.prompt_count(),
-        digest.files_scanned
-    );
-    for session in &digest.sessions {
-        println!(
-            "\n{}  [{}]  {}",
-            session.project,
-            session.branch.as_deref().unwrap_or("-"),
-            session.title.as_deref().unwrap_or("(untitled)")
-        );
-        for prompt in &session.prompts {
-            println!("  › {prompt}");
+use anyhow::Result;
+use tokio::sync::mpsc;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cfg = config::Config::load()?.unwrap_or_default();
+    cfg.check_ready()?;
+    let date = chrono::Local::now().date_naive();
+    let (entries, digest) = summary::gather(&cfg, date)?;
+    let system = config::load_system_prompt()?;
+    let user = summary::build_prompt(date, &entries, &digest);
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tokio::spawn(summary::run(cfg, system, user, summary::Sink::new(tx)));
+
+    while let Some(chunk) = rx.recv().await {
+        match chunk {
+            summary::Chunk::Text(text) => print!("{text}"),
+            summary::Chunk::Done => break,
+            summary::Chunk::Failed(err) => anyhow::bail!(err),
         }
     }
     Ok(())
