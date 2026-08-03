@@ -24,7 +24,7 @@ pub fn run() -> Result<Config> {
     writeln!(out, "  '---------------------'")?;
     writeln!(out, "    //               \\\\")?;
     writeln!(out)?;
-    writeln!(out, "Nothing is configured yet. Three questions.")?;
+    writeln!(out, "Nothing is configured yet. Four questions.")?;
     writeln!(out)?;
 
     let mut ask = |prompt: &str| -> Result<String> {
@@ -40,7 +40,7 @@ pub fn run() -> Result<Config> {
 
     // 1. Backend.
     println_boxed(
-        "1/3  How should yapper write the summary?",
+        "1/4  How should yapper write the summary?",
         &[
             "  [1] the claude CLI you already have (no API key, uses your subscription)",
             "  [2] the Anthropic API (needs a key, billed per token)",
@@ -71,10 +71,10 @@ pub fn run() -> Result<Config> {
     // 2. API key, only when it is actually needed.
     if backend == Backend::Anthropic {
         if std::env::var("ANTHROPIC_API_KEY").is_ok() {
-            println!("\n2/3  Found ANTHROPIC_API_KEY in your environment — using that.");
+            println!("\n2/4  Found ANTHROPIC_API_KEY in your environment — using that.");
         } else {
             println_boxed(
-                "2/3  Anthropic API key",
+                "2/4  Anthropic API key",
                 &["  starts with sk-ant- · stored in the config file, owner-read-only"],
             )?;
             let key = ask("     key: ")?;
@@ -83,12 +83,27 @@ pub fn run() -> Result<Config> {
             }
         }
     } else {
-        println!("\n2/3  No API key needed for the claude CLI. Skipping.");
+        println!("\n2/4  No API key needed for the claude CLI. Skipping.");
     }
 
-    // 3. Slack webhook, optional.
+    // 3. Which repositories count as work.
     println_boxed(
-        "3/3  Slack incoming webhook (optional)",
+        "3/4  Which repositories should the summary cover?",
+        &[
+            "  comma-separated, matched on path components: Delve, Delve/platform",
+            "  leave blank for everything you worked on that day",
+        ],
+    )?;
+    let repos = ask("     repos: ")?;
+    config.only_repos = repos
+        .split(',')
+        .map(|repo| repo.trim().trim_matches('/').to_string())
+        .filter(|repo| !repo.is_empty())
+        .collect();
+
+    // 4. Slack webhook, optional.
+    println_boxed(
+        "4/4  Slack incoming webhook (optional)",
         &[
             "  lets you post the summary from inside yapper with ^K",
             "  leave blank to copy-paste instead — you can add it later",

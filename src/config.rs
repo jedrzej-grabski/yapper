@@ -39,6 +39,9 @@ pub struct Config {
     /// Overrides the directory yapper scans for Claude Code transcripts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_projects_dir: Option<PathBuf>,
+    /// Repositories worth summarising. Empty means everything you worked on.
+    #[serde(default)]
+    pub only_repos: Vec<String>,
     #[serde(default = "enabled")]
     pub save_summaries: bool,
 }
@@ -59,6 +62,7 @@ impl Default for Config {
             anthropic_api_key: None,
             slack_webhook_url: None,
             claude_projects_dir: None,
+            only_repos: Vec::new(),
             save_summaries: true,
         }
     }
@@ -98,6 +102,10 @@ impl Config {
             .ok()
             .filter(|key| !key.trim().is_empty())
             .or_else(|| self.anthropic_api_key.clone())
+    }
+
+    pub fn repo_filter(&self) -> crate::harvest::Filter {
+        crate::harvest::Filter::new(&self.only_repos)
     }
 
     pub fn claude_projects(&self) -> Result<PathBuf> {

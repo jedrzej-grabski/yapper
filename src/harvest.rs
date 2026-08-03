@@ -29,6 +29,8 @@ const MAX_PROMPTS_PER_SESSION: usize = 40;
 #[derive(Debug, Clone)]
 pub struct Session {
     pub project: String,
+    /// The raw working directory, kept so a filter can be applied to it.
+    pub cwd: Option<String>,
     pub branch: Option<String>,
     pub title: Option<String>,
     pub prompts: Vec<String>,
@@ -40,6 +42,8 @@ pub struct Digest {
     pub sessions: Vec<Session>,
     /// Transcript files opened after the mtime prefilter, for the status line.
     pub files_scanned: usize,
+    /// Sessions that had prompts on the day but sat outside the repo filter.
+    pub filtered_out: usize,
 }
 
 impl Digest {
@@ -50,6 +54,77 @@ impl Digest {
     pub fn is_empty(&self) -> bool {
         self.sessions.is_empty()
     }
+}
+
+/// Restricts the harvest to chosen repositories, so unrelated work — side
+/// projects, dotfiles, whatever else you opened that day — stays out of a work
+/// summary.
+///
+/// A pattern matches on whole path components rather than a raw substring: `Delve`
+/// matches `~/Repositories/Delve/platform` but never `~/src/Delvers`. Patterns
+/// with a slash must match consecutively, so `Delve/platform` accepts that subtree
+/// and rejects `Delve/ai`.
+#[derive(Debug, Clone, Default)]
+pub struct Filter {
+    patterns: Vec<Vec<String>>,
+}
+
+impl Filter {
+    pub fn new<I, S>(patterns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let patterns = patterns
+            .into_iter()
+            .map(|pattern| {
+                pattern
+                    .as_ref()
+                    .split('/')
+                    .filter(|part| !part.is_empty())
+                    .map(|part| part.to_lowercase())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|parts: &Vec<String>| !parts.is_empty())
+            .collect();
+        Self { patterns }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.patterns.is_empty()
+    }
+
+    /// A session with no recorded working directory cannot be placed, so once a
+    /// filter is set it is excluded rather than guessed at.
+    pub fn accepts(&self, cwd: Option<&str>) -> bool {
+        if self.is_empty() {
+            return true;
+        }
+        let Some(cwd) = cwd.filter(|cwd| !cwd.is_empty()) else {
+            return false;
+        };
+        let components: Vec<String> = Path::new(cwd)
+            .components()
+            .filter_map(|part| match part {
+                std::path::Component::Normal(part) => {
+                    Some(part.to_string_lossy().to_lowercase())
+                }
+                _ => None,
+            })
+            .collect();
+        self.patterns
+            .iter()
+            .any(|pattern| contains_run(&components, pattern))
+    }
+}
+
+fn contains_run(haystack: &[String], needle: &[String]) -> bool {
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
 }
 
 #[derive(Deserialize)]
@@ -92,8 +167,9 @@ struct Record {
     is_sidechain: Option<bool>,
 }
 
-/// Collects every session that saw a human prompt on `date`.
-pub fn harvest(projects_dir: &Path, date: NaiveDate) -> Result<Digest> {
+/// Collects every session that saw a human prompt on `date`, keeping only those
+/// the filter accepts.
+pub fn harvest(projects_dir: &Path, date: NaiveDate, filter: &Filter) -> Result<Digest> {
     let cutoff = day_start(date);
     let mut digest = Digest::default();
 
@@ -124,8 +200,12 @@ pub fn harvest(projects_dir: &Path, date: NaiveDate) -> Result<Digest> {
                 continue;
             }
             digest.files_scanned += 1;
-            if let Some(session) = read_session(&path, date) {
-                digest.sessions.push(session);
+            match read_session(&path, date) {
+                Some(session) if filter.accepts(session.cwd.as_deref()) => {
+                    digest.sessions.push(session)
+                }
+                Some(_) => digest.filtered_out += 1,
+                None => {}
             }
         }
     }
@@ -223,6 +303,7 @@ fn read_session(path: &Path, date: NaiveDate) -> Option<Session> {
 
     Some(Session {
         project: project_label(cwd.as_deref(), path),
+        cwd,
         branch,
         title,
         prompts,
@@ -365,6 +446,57 @@ mod tests {
     fn shortens_repository_paths() {
         let label = project_label(Some("/Users/jed/Repositories/Delve/platform"), Path::new("/tmp/x.jsonl"));
         assert_eq!(label, "Delve/platform");
+    }
+
+    #[test]
+    fn an_empty_filter_accepts_everything() {
+        let filter = Filter::new(Vec::<String>::new());
+        assert!(filter.is_empty());
+        assert!(filter.accepts(Some("/anywhere/at/all")));
+        assert!(filter.accepts(None));
+    }
+
+    #[test]
+    fn a_filter_matches_whole_path_components() {
+        let filter = Filter::new(["Delve"]);
+        assert!(filter.accepts(Some("/Users/jed/Repositories/Delve")));
+        assert!(filter.accepts(Some("/Users/jed/Repositories/Delve/platform")));
+        assert!(filter.accepts(Some(
+            "/Users/jed/Repositories/Delve/platform/.claude/worktrees/rbac-integration"
+        )));
+        assert!(!filter.accepts(Some("/Users/jed/Repositories/Thesis/declivity")));
+        // A substring match would wrongly accept these.
+        assert!(!filter.accepts(Some("/Users/jed/src/Delvers")));
+        assert!(!filter.accepts(Some("/Users/jed/Delve-notes")));
+    }
+
+    #[test]
+    fn a_slashed_filter_must_match_consecutively() {
+        let filter = Filter::new(["Delve/platform"]);
+        assert!(filter.accepts(Some("/Users/jed/Repositories/Delve/platform/apps/api")));
+        assert!(!filter.accepts(Some("/Users/jed/Repositories/Delve/ai")));
+        assert!(!filter.accepts(Some("/Users/jed/platform/Delve")));
+    }
+
+    #[test]
+    fn filters_are_case_insensitive_and_tolerate_stray_slashes() {
+        let filter = Filter::new(["/delve/PLATFORM/"]);
+        assert!(filter.accepts(Some("/Users/jed/Repositories/Delve/platform")));
+    }
+
+    #[test]
+    fn any_filter_matching_is_enough() {
+        let filter = Filter::new(["Delve", "Thesis"]);
+        assert!(filter.accepts(Some("/Users/jed/Repositories/Delve/ai")));
+        assert!(filter.accepts(Some("/Users/jed/Repositories/Thesis/declivity")));
+        assert!(!filter.accepts(Some("/Users/jed/Repositories/yapper")));
+    }
+
+    #[test]
+    fn a_session_with_no_cwd_is_excluded_once_a_filter_is_set() {
+        // It cannot be placed, so guessing would risk leaking unrelated work.
+        assert!(!Filter::new(["Delve"]).accepts(None));
+        assert!(!Filter::new(["Delve"]).accepts(Some("")));
     }
 
     #[test]

@@ -67,6 +67,6 @@ pub async fn run(config: Config, system: String, user: String, sink: Sink) {
 /// digest. File reads are blocking, so this is the piece to run off the UI thread.
 pub fn gather(config: &Config, date: NaiveDate) -> Result<(Vec<Entry>, Digest)> {
     let entries = crate::store::load(date)?;
-    let digest = crate::harvest::harvest(&config.claude_projects()?, date)?;
+    let digest = crate::harvest::harvest(&config.claude_projects()?, date, &config.repo_filter())?;
     Ok((entries, digest))
 }

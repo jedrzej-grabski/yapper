@@ -52,6 +52,9 @@ enum Which {
         /// Which day, as YYYY-MM-DD. Defaults to today.
         #[arg(long)]
         date: Option<NaiveDate>,
+        /// Ignore the repo filter and show every session on that day.
+        #[arg(long)]
+        all: bool,
     },
     /// Rerun the setup questions, or show where things live.
     Config {
@@ -73,7 +76,7 @@ async fn main() -> Result<()> {
         Some(Which::Summarize { date, copy, post }) => {
             summarize(date.unwrap_or_else(today), copy, post).await
         }
-        Some(Which::Harvest { date }) => show_harvest(date.unwrap_or_else(today)),
+        Some(Which::Harvest { date, all }) => show_harvest(date.unwrap_or_else(today), all),
         Some(Which::Config { show }) => {
             if show {
                 show_config()
@@ -164,15 +167,26 @@ async fn summarize(date: NaiveDate, copy: bool, post: bool) -> Result<()> {
     Ok(())
 }
 
-fn show_harvest(date: NaiveDate) -> Result<()> {
+fn show_harvest(date: NaiveDate, all: bool) -> Result<()> {
     let config = Config::load()?.unwrap_or_default();
-    let digest = harvest::harvest(&config.claude_projects()?, date)?;
+    let filter = if all {
+        harvest::Filter::default()
+    } else {
+        config.repo_filter()
+    };
+    let digest = harvest::harvest(&config.claude_projects()?, date, &filter)?;
     println!(
         "{date}: {} sessions, {} prompts ({} transcripts read)",
         digest.sessions.len(),
         digest.prompt_count(),
         digest.files_scanned
     );
+    if digest.filtered_out > 0 {
+        println!(
+            "{} session(s) outside {:?} — `--all` to see them",
+            digest.filtered_out, config.only_repos
+        );
+    }
     for session in &digest.sessions {
         let branch = session
             .branch
@@ -224,6 +238,14 @@ fn show_config() -> Result<()> {
                 match config.slack_webhook_url {
                     Some(_) => "set",
                     None => "not set",
+                }
+            );
+            println!(
+                "repos           {}",
+                if config.only_repos.is_empty() {
+                    "everything".to_string()
+                } else {
+                    config.only_repos.join(", ")
                 }
             );
             println!(
