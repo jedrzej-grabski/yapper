@@ -34,6 +34,11 @@ impl Sink {
         let _ = self.0.send(Chunk::Text(text.into()));
     }
 
+    /// Reports a failure that happened before a backend ever started.
+    pub fn fail(&self, message: impl Into<String>) {
+        let _ = self.0.send(Chunk::Failed(message.into()));
+    }
+
     fn finish(&self, result: Result<()>) {
         let message = match result {
             Ok(()) => Chunk::Done,

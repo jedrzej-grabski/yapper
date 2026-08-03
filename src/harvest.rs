@@ -134,10 +134,6 @@ pub fn harvest(projects_dir: &Path, date: NaiveDate) -> Result<Digest> {
     Ok(digest)
 }
 
-pub fn harvest_default(date: NaiveDate) -> Result<Digest> {
-    harvest(&paths::default_claude_projects_dir()?, date)
-}
-
 fn day_start(date: NaiveDate) -> Option<SystemTime> {
     let local = date.and_hms_opt(0, 0, 0)?;
     let stamp = Local.from_local_datetime(&local).earliest()?.timestamp();
