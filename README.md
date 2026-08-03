@@ -3,12 +3,12 @@
 A frog that eats your work notes all day and spits out a Slack summary at the end of it.
 
 ```
-        .-.       .-.          belly    ▓▓░░░░░░░░  2 yaps
-       ( o )     ( o )         sessions 4 today
-   .---------------------.     engine   claude CLI · claude-sonnet-5
-  /                       \
- |       \_________/       |   waiting for more.
- |                         |
+        .-.       .-.                      belly    ▓▓░░░░░░░░  2 yaps
+       ( o )     ( o )                     sessions 4 today
+   .---------------------.                 engine   claude CLI
+  /          . .          \                model    claude-sonnet-5
+ |       \_________/       |
+ |                         |               waiting for more.
   \                       /
    '---------------------'
      //               \\
@@ -171,11 +171,14 @@ cargo build --release
 cargo test
 ```
 
-Frog frames have a visual check, since a misaligned frame is obvious to a human
-and invisible to an assertion:
+The frog's frames have visual checks, since a misaligned frame is obvious to a
+human and invisible to an assertion. Each prints real frames to read:
 
 ```sh
-cargo test -- --ignored --nocapture eats
+cargo test -- --ignored --nocapture idles      # the full passive idle cycle
+cargo test -- --ignored --nocapture eats       # the tongue snatch
+cargo test -- --ignored --nocapture digests
+cargo test -- --ignored --nocapture spits
 ```
 
 ## Licence

@@ -55,8 +55,11 @@ fn draw_main(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 fn draw_frog(frame: &mut Frame, app: &App, area: Rect) {
+    // The frog takes whatever is left over: the tongue and the note riding it run
+    // out well past the 27-column barrel, so on a wide terminal that space is the
+    // animation. Every fact line is kept under 32 so this stays narrow.
     let [pond, facts] =
-        Layout::horizontal([Constraint::Length(30), Constraint::Min(0)]).areas(area);
+        Layout::horizontal([Constraint::Min(28), Constraint::Length(34)]).areas(area);
 
     let art = frog::render(&app.mood, app.tick);
     frame.render_widget(Paragraph::new(art), inset(pond));
@@ -72,7 +75,8 @@ fn draw_frog(frame: &mut Frame, app: &App, area: Rect) {
             format!("{}  {}", frog::belly(fed), plural(fed, "yap")),
         ),
         fact("sessions", format!("{} today", app.sessions_today)),
-        fact("engine", format!("{backend} · {}", app.config.model)),
+        fact("engine", backend.to_string()),
+        fact("model", app.config.model.clone()),
         Line::default(),
         Line::from(Span::styled(state_line(app), Style::new().fg(MORSEL))),
     ];
@@ -101,11 +105,11 @@ fn state_line(app: &App) -> String {
             let spin = FRAMES[(app.tick / 2) as usize % FRAMES.len()];
             format!("{spin} digesting your day…")
         }
-        Stage::Ready => "summary ready — Tab to read it".into(),
-        Stage::Failed => "that did not go down well — Tab for details".into(),
+        Stage::Ready => "ready — Tab to read it".into(),
+        Stage::Failed => "it choked — Tab for details".into(),
         Stage::Idle => {
             if app.entries.is_empty() {
-                "hungry. tell it what you are doing.".into()
+                "hungry. what are you doing?".into()
             } else {
                 "waiting for more.".into()
             }
@@ -489,6 +493,20 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    #[ignore = "visual check: cargo test -- --ignored --nocapture snatch"]
+    fn snatch() {
+        for width in [80u16, 110] {
+            let mut app = app_with_entries();
+            app.mood = super::frog::Mood::Eating {
+                frame: 4,
+                text: "reviewed the access-review PR".into(),
+            };
+            println!("--- terminal {width} cols, tongue at full reach ---");
+            println!("{}\n", render(&mut app, width, 24));
+        }
     }
 
     #[test]
