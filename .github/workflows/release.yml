@@ -1,0 +1,130 @@
+name: release
+
+# Fires on every merge into main. It only does something when the version in
+# Cargo.toml has changed, so ordinary merges are a no-op rather than a new tag.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  TAP_REPO: jedrzej-grabski/homebrew-tap
+  FORMULA: Formula/yapper.rb
+
+jobs:
+  # Gate the release on the tests: never ship a tag the suite has not seen.
+  # macOS because that is what people install this on, and because arboard wants
+  # X11 development headers on Linux that the runner does not carry.
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo test --locked --all-targets
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether this is a new version
+        id: check
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [ -z "$version" ]; then
+            echo "could not read a version out of Cargo.toml" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
+            echo "v$version is already tagged — nothing to release."
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$version is new."
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tag and release
+        if: steps.check.outputs.fresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "yapper v$VERSION"
+          git push origin "v$VERSION"
+          gh release create "v$VERSION" \
+            --title "v$VERSION" \
+            --generate-notes
+
+      # A cross-repository push cannot use GITHUB_TOKEN, so this needs a token with
+      # contents:write on the tap. Fail loudly rather than skipping silently: a
+      # release that never reached brew is worse than a red build.
+      - name: Bump the tap formula
+        if: steps.check.outputs.fresh == 'true'
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAP_TOKEN:-}" ]; then
+            echo "TAP_TOKEN is not set, so v$VERSION was tagged but the tap still" >&2
+            echo "points at the old version. Add the secret, then re-run this job." >&2
+            exit 1
+          fi
+
+          git clone --depth 1 \
+            "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" tap
+          cd tap
+
+          before="$(grep -c "tag: \"v$VERSION\"" "$FORMULA" || true)"
+          if [ "$before" != "0" ]; then
+            echo "the tap already points at v$VERSION."
+            exit 0
+          fi
+
+          sed -i "s|tag: \"v[^\"]*\"|tag: \"v$VERSION\"|" "$FORMULA"
+          if ! grep -q "tag: \"v$VERSION\"" "$FORMULA"; then
+            echo "failed to rewrite the tag in $FORMULA — has the formula changed shape?" >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "Bump yapper to v$VERSION"
+          git push
+
+      - name: Summarise
+        if: always()
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          FRESH: ${{ steps.check.outputs.fresh }}
+        run: |
+          if [ "${FRESH:-}" = "true" ]; then
+            echo "Released v$VERSION and pointed ${TAP_REPO} at it." >> "$GITHUB_STEP_SUMMARY"
+            echo '```sh' >> "$GITHUB_STEP_SUMMARY"
+            echo "brew update && brew upgrade yapper" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No version change in Cargo.toml, so nothing was released." >> "$GITHUB_STEP_SUMMARY"
+          fi

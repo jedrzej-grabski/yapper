@@ -181,6 +181,33 @@ cargo test -- --ignored --nocapture digests
 cargo test -- --ignored --nocapture spits
 ```
 
+## Releasing
+
+`.github/workflows/release.yml` runs on every merge into `main`. It only acts when
+the version in `Cargo.toml` has changed, so ordinary merges are a no-op:
+
+1. `cargo test` and `cargo clippy -D warnings` on macOS — a tag never ships
+   without the suite having seen it.
+2. If `v<version>` is not already tagged: tag it and cut a GitHub release.
+3. Rewrite `tag:` in the tap formula and push, so `brew upgrade yapper` picks it up.
+
+So cutting a release is one line in a PR:
+
+```toml
+version = "0.3.0"
+```
+
+The cross-repo push needs a token, since `GITHUB_TOKEN` is scoped to this repo
+only. Create a fine-grained PAT with **Contents: read and write** on
+`jedrzej-grabski/homebrew-tap`, then:
+
+```sh
+gh secret set TAP_TOKEN --repo jedrzej-grabski/yapper
+```
+
+Without it the tag and release still happen and the tap step fails loudly, rather
+than leaving you thinking a release shipped when brew never saw it.
+
 ## Licence
 
 MIT
