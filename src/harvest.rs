@@ -442,10 +442,32 @@ mod tests {
         assert_eq!(truncate("short", 20), "short");
     }
 
+    /// Built from the real home directory rather than a literal, since the label
+    /// is produced by collapsing `$HOME` — a hardcoded path only passes on the
+    /// machine it was written on.
     #[test]
     fn shortens_repository_paths() {
-        let label = project_label(Some("/Users/jed/Repositories/Delve/platform"), Path::new("/tmp/x.jsonl"));
+        let home = directories::BaseDirs::new()
+            .expect("a home directory")
+            .home_dir()
+            .to_path_buf();
+        let cwd = home.join("Repositories").join("Delve").join("platform");
+        let label = project_label(cwd.to_str(), Path::new("/tmp/x.jsonl"));
         assert_eq!(label, "Delve/platform");
+    }
+
+    /// Paths outside home keep their shape, minus the leading slash — the label is
+    /// a heading in a summary, not something to paste back into a shell.
+    #[test]
+    fn keeps_paths_outside_home_recognisable() {
+        let label = project_label(Some("/opt/work/service"), Path::new("/tmp/x.jsonl"));
+        assert_eq!(label, "opt/work/service");
+    }
+
+    #[test]
+    fn falls_back_to_the_transcript_directory_without_a_cwd() {
+        let label = project_label(None, Path::new("/p/-Users-jed-Repositories-Delve/s.jsonl"));
+        assert_eq!(label, "Users-jed-Repositories-Delve");
     }
 
     #[test]
