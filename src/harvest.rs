@@ -26,8 +26,17 @@ const MAX_PROMPT_CHARS: usize = 600;
 /// Guards against one runaway session dominating the whole summary.
 const MAX_PROMPTS_PER_SESSION: usize = 40;
 
+/// Where a session came from. Claude Code keeps full transcripts; Claude Desktop
+/// only records the opening message, so a brief should not treat them alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    ClaudeCode,
+    ClaudeDesktop,
+}
+
 #[derive(Debug, Clone)]
 pub struct Session {
+    pub source: Source,
     pub project: String,
     /// The raw working directory, kept so a filter can be applied to it.
     pub cwd: Option<String>,
@@ -304,6 +313,7 @@ fn read_session(path: &Path, date: NaiveDate) -> Option<Session> {
     }
 
     Some(Session {
+        source: Source::ClaudeCode,
         project: project_label(cwd.as_deref(), path),
         cwd,
         branch,
@@ -336,7 +346,7 @@ fn extract_text(message: Message) -> Option<String> {
 
 /// Strips the machinery Claude Code wraps around prompts, then collapses the
 /// result to a single readable line.
-fn clean(raw: &str) -> String {
+pub(crate) fn clean(raw: &str) -> String {
     let mut text = raw.to_string();
     for tag in [
         "system-reminder",
