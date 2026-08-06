@@ -1,11 +1,12 @@
 use std::time::Instant;
 
 use anyhow::Result;
-use chrono::{Local, NaiveDate};
+use chrono::NaiveDate;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::config::{self, Config};
+use crate::day;
 use crate::harvest::Digest;
 use crate::store::{self, Entry};
 use crate::summary::Chunk;
@@ -24,6 +25,7 @@ pub enum Screen {
     PromptEditor,
     Help,
     ConfirmPost,
+    ConfirmClear,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,7 +76,10 @@ pub enum ToastKind {
 
 impl App {
     pub fn new(config: Config, commands: UnboundedSender<Command>) -> Result<Self> {
-        let date = Local::now().date_naive();
+        // The session claims the workday it opens on and keeps it: a yap typed at
+        // 00:12 stays with the evening's notes, and a session opened at 00:30
+        // picks that evening back up rather than starting tomorrow early.
+        let date = day::today();
         let entries = store::load(date)?;
         let prompt = config::load_system_prompt()?;
         Ok(Self {
@@ -117,6 +122,14 @@ impl App {
                 if self.tick % 2 == 0 {
                     *frame += 1;
                     if *frame >= frog::SPIT_FRAMES {
+                        self.mood = Mood::Idle;
+                    }
+                }
+            }
+            Mood::Vomiting { frame } => {
+                if self.tick % 2 == 0 {
+                    *frame += 1;
+                    if *frame >= frog::VOMIT_FRAMES {
                         self.mood = Mood::Idle;
                     }
                 }
@@ -168,6 +181,7 @@ impl App {
             Screen::PromptEditor => self.on_editor_key(key),
             Screen::Help => self.on_overlay_key(key),
             Screen::ConfirmPost => self.on_confirm_key(key),
+            Screen::ConfirmClear => self.on_confirm_clear_key(key),
         }
     }
 
@@ -183,6 +197,7 @@ impl App {
             }
             KeyCode::Char('s') if Self::ctrl(&key) => self.start_summary(),
             KeyCode::Char('p') if Self::ctrl(&key) => self.open_editor(),
+            KeyCode::Char('x') if Self::ctrl(&key) => self.confirm_clear(),
             KeyCode::Char('w') if Self::ctrl(&key) => self.input.delete_word_back(),
             KeyCode::Char('u') if Self::ctrl(&key) => self.input.clear(),
             KeyCode::Char('a') if Self::ctrl(&key) => self.input.home(),
@@ -220,7 +235,7 @@ impl App {
             return;
         }
         let entry = Entry::now(&text);
-        if let Err(err) = store::append(&entry) {
+        if let Err(err) = store::append(&entry, self.date) {
             self.bad(format!("could not save that: {err:#}"));
             return;
         }
@@ -351,6 +366,38 @@ impl App {
             }
             _ => self.screen = Screen::Summary,
         }
+    }
+
+    fn confirm_clear(&mut self) {
+        if self.entries.is_empty() {
+            self.bad("the belly is already empty");
+            return;
+        }
+        self.screen = Screen::ConfirmClear;
+    }
+
+    fn on_confirm_clear_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Char('c') if Self::ctrl(&key) => self.should_quit = true,
+            KeyCode::Char('y') | KeyCode::Char('Y') => {
+                self.screen = Screen::Yapping;
+                self.throw_up();
+            }
+            _ => self.screen = Screen::Yapping,
+        }
+    }
+
+    /// Deletes today's notes from disk and plays it out on the frog. Late-night
+    /// yaps land in the next day's file, so this is how you start that day clean.
+    fn throw_up(&mut self) {
+        if let Err(err) = store::clear(self.date) {
+            self.bad(format!("could not clear the day: {err:#}"));
+            return;
+        }
+        self.entries.clear();
+        self.feed_scroll = 0;
+        self.mood = Mood::Vomiting { frame: 0 };
+        self.good("all thrown up — the day is blank again");
     }
 
     fn open_editor(&mut self) {

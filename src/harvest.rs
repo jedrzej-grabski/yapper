@@ -270,7 +270,9 @@ fn read_session(path: &Path, date: NaiveDate) -> Option<Session> {
                 let Some(at) = record.timestamp.as_deref().and_then(parse_timestamp) else {
                     continue;
                 };
-                if at.date_naive() != date {
+                // Workdays, not calendar days: a prompt at 00:12 belongs to the
+                // evening's session it was part of.
+                if crate::day::workday(at) != date {
                     continue;
                 }
                 let Some(text) = record.message.and_then(extract_text) else {

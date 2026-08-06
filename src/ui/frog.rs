@@ -21,6 +21,7 @@ const INNER: usize = 25;
 
 pub const EAT_FRAMES: u8 = 16;
 pub const SPIT_FRAMES: u8 = 12;
+pub const VOMIT_FRAMES: u8 = 16;
 
 /// Socket interiors are three columns wide, so a pupil can sit left, centre or
 /// right — and one eye can close on its own — without the head shifting.
@@ -49,11 +50,16 @@ pub enum Mood {
     Digesting,
     /// The summary just landed.
     Spitting { frame: u8 },
+    /// Everything is coming back up. The day's notes are being cleared.
+    Vomiting { frame: u8 },
 }
 
 impl Mood {
     pub fn is_busy(&self) -> bool {
-        matches!(self, Self::Eating { .. } | Self::Spitting { .. })
+        matches!(
+            self,
+            Self::Eating { .. } | Self::Spitting { .. } | Self::Vomiting { .. }
+        )
     }
 }
 
@@ -71,6 +77,7 @@ pub fn render(mood: &Mood, tick: u64) -> Vec<Line<'static>> {
         Mood::Eating { frame: step, text } => eating(*step, text),
         Mood::Digesting => digesting(tick),
         Mood::Spitting { frame: step } => spitting(*step),
+        Mood::Vomiting { frame: step } => vomiting(*step),
     };
     pose.draw()
 }
@@ -103,6 +110,12 @@ enum MouthRow {
         gap: usize,
         tip: &'static str,
         text: String,
+    },
+    /// The belly's contents leaving in a hurry: a morsel-coloured jet, because it
+    /// is the notes coming back up, not the tongue going out.
+    Spew {
+        jet: usize,
+        spray: &'static str,
     },
 }
 
@@ -255,6 +268,18 @@ fn mouth_row(mouth: MouthRow) -> Line<'static> {
                     text,
                     Style::new().fg(MORSEL).add_modifier(Modifier::ITALIC),
                 ));
+            }
+            Line::from(spans)
+        }
+        // Breaks the right wall the same way the tongue does, headed out.
+        MouthRow::Spew { jet, spray } => {
+            let mut spans = vec![
+                Span::styled("|       \\__", body()),
+                Span::styled("≈".repeat(jet), Style::new().fg(MORSEL)),
+            ];
+            if !spray.is_empty() {
+                spans.push(Span::raw(" "));
+                spans.push(Span::styled(spray, Style::new().fg(MORSEL)));
             }
             Line::from(spans)
         }
@@ -563,6 +588,50 @@ fn spitting(step: u8) -> Pose {
     }
 }
 
+fn spew(jet: usize, spray: &'static str) -> MouthRow {
+    MouthRow::Spew { jet, spray }
+}
+
+/// The day comes back up: a queasy wobble, the heave, the burst, a wipe of the
+/// mouth, and then the hollow relief of an empty belly.
+fn vomiting(step: u8) -> Pose {
+    match step {
+        // Something down there disagrees.
+        0 => Pose::new(both(STRAIN), closed("\\_________/")).belly(Belly::Churn(0)),
+        1 => Pose::new(both(STRAIN), closed("\\___vvv___/"))
+            .nose(NOSE_FLARE)
+            .belly(Belly::Churn(2)),
+        // The heave: it all gathers and climbs.
+        2 => Pose::new(both(SHUT), closed(">=======<")).belly(Belly::Churn(1)),
+        3 => Pose::new(both(SHUT), closed(">===<"))
+            .nose(NOSE_FLARE)
+            .belly(Belly::Lump),
+        4 => Pose::new(both(WIDE), closed("\\__(ooo)__/"))
+            .nose(NOSE_FLARE)
+            .belly(Belly::Lump),
+        // The burst, out where the tongue usually goes.
+        5 => Pose::new(both(SHUT), spew(5, "∘"))
+            .nose(NOSE_FLARE)
+            .belly(Belly::Lump),
+        6 => Pose::new(both(SHUT), spew(10, "∘ ·"))
+            .nose(NOSE_FLARE)
+            .belly(Belly::Churn(1)),
+        7 => Pose::new(both(SHUT), spew(13, "∘ ∘ ·"))
+            .nose(NOSE_FLARE)
+            .belly(Belly::Churn(2)),
+        8 => Pose::new(both(STRAIN), spew(11, "· ∘")).nose(NOSE_FLARE),
+        9 => Pose::new(both(STRAIN), spew(6, "·")),
+        10 => Pose::new(both(STRAIN), spew(2, "")),
+        // Wiping its mouth, right to left, the way the mess went.
+        11 => Pose::new(both(SHUT), lick(2)),
+        12 => Pose::new(both(SHUT), lick(1)),
+        13 => Pose::new(both(LIDDED), lick(0)),
+        // Hollow, but better.
+        14 => Pose::new(both(LIDDED), closed("\\___ᵕᵕᵕ___/")),
+        _ => Pose::new(both(OPEN), closed("\\_________/")),
+    }
+}
+
 fn clip(text: &str, limit: usize) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= limit {
@@ -600,7 +669,17 @@ mod tests {
         for step in 0..=SPIT_FRAMES {
             moods.push(Mood::Spitting { frame: step });
         }
+        for step in 0..=VOMIT_FRAMES {
+            moods.push(Mood::Vomiting { frame: step });
+        }
         moods
+    }
+
+    /// Frames where the mouth row is allowed past the barrel: the tongue on its
+    /// way out, or the spew on its way up.
+    fn wall_broken(mood: &Mood) -> bool {
+        matches!(mood, Mood::Eating { frame, .. } if (1..=9).contains(frame))
+            || matches!(mood, Mood::Vomiting { frame } if (5..=10).contains(frame))
     }
 
     #[test]
@@ -621,17 +700,19 @@ mod tests {
         for step in [EAT_FRAMES + 9, 200, u8::MAX] {
             assert_eq!(eating(step, "x").draw().len(), HEIGHT as usize);
             assert_eq!(spitting(step).draw().len(), HEIGHT as usize);
+            assert_eq!(vomiting(step).draw().len(), HEIGHT as usize);
         }
     }
 
-    /// Only the tongue is allowed past the barrel, and only while it is out.
+    /// Only the tongue and the spew are allowed past the barrel, and only while
+    /// they are out.
     #[test]
     fn closed_mouth_frames_keep_a_constant_body_width() {
         for mood in moods() {
-            let tongue_out = matches!(&mood, Mood::Eating { frame, .. } if (1..=9).contains(frame));
+            let broken = wall_broken(&mood);
             for tick in 0..400 {
                 for (row, line) in render(&mood, tick).into_iter().enumerate() {
-                    if row == 4 && tongue_out {
+                    if row == 4 && broken {
                         continue;
                     }
                     let w = line_width(&line);
@@ -644,13 +725,13 @@ mod tests {
     #[test]
     fn the_barrel_stays_symmetric() {
         for mood in moods() {
-            let tongue_out = matches!(&mood, Mood::Eating { frame, .. } if (1..=9).contains(frame));
+            let broken = wall_broken(&mood);
             for tick in [0, 7, 23, 61, 137] {
                 let rows = render(&mood, tick);
                 for row in [4, 5] {
                     let text: String = rows[row].spans.iter().map(|s| s.content.as_ref()).collect();
                     assert!(text.starts_with('|'), "{mood:?} row {row}: {text}");
-                    if row == 5 || !tongue_out {
+                    if row == 5 || !broken {
                         assert!(text.ends_with('|'), "{mood:?} row {row}: {text}");
                         assert_eq!(text.chars().count(), 27, "{mood:?} row {row}: {text}");
                     }
@@ -686,6 +767,19 @@ mod tests {
             positions.windows(2).all(|pair| pair[0] > pair[1]),
             "morsel did not move mouthward: {positions:?}"
         );
+    }
+
+    /// The point of throwing up: once the burst tapers, nothing is left down there.
+    #[test]
+    fn the_belly_is_empty_once_it_has_all_come_up() {
+        for step in 8..=VOMIT_FRAMES {
+            let belly = text_of(&vomiting(step).draw()[5]);
+            assert_eq!(
+                belly.trim_matches(|c| c == '|' || c == ' '),
+                "",
+                "step {step}: {belly}"
+            );
+        }
     }
 
     #[test]
@@ -830,5 +924,14 @@ mod visual {
     #[ignore = "visual check: cargo test -- --ignored --nocapture listens"]
     fn listens() {
         keyframes(&Mood::Listening, 40);
+    }
+
+    #[test]
+    #[ignore = "visual check: cargo test -- --ignored --nocapture vomits"]
+    fn vomits() {
+        for step in 0..VOMIT_FRAMES {
+            println!("--- vomit {step} ---");
+            show(rows(&Mood::Vomiting { frame: step }, 0));
+        }
     }
 }

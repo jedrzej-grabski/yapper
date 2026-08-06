@@ -32,10 +32,12 @@ pub fn log_path(date: NaiveDate) -> Result<PathBuf> {
     Ok(paths::entries_dir()?.join(format!("{}.jsonl", date.format("%Y-%m-%d"))))
 }
 
-/// Appends one line of JSON. Append-only means a crash never costs more than the
-/// entry being written.
-pub fn append(entry: &Entry) -> Result<()> {
-    let path = log_path(entry.at.date_naive())?;
+/// Appends one line of JSON to `date`'s log. The date is the caller's to name
+/// rather than read off the entry's clock: a yap typed at 00:12 belongs to the
+/// session it was typed in, not to the calendar's new day. Append-only means a
+/// crash never costs more than the entry being written.
+pub fn append(entry: &Entry, date: NaiveDate) -> Result<()> {
+    let path = log_path(date)?;
     let dir = path.parent().context("entry path has no parent directory")?;
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
 
@@ -63,6 +65,17 @@ pub fn load(date: NaiveDate) -> Result<Vec<Entry>> {
         .filter(|line| !line.trim().is_empty())
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect())
+}
+
+/// Deletes a day's log outright. There is no undo: this backs the frog throwing
+/// up, and what has been thrown up cannot be swallowed again.
+pub fn clear(date: NaiveDate) -> Result<()> {
+    let path = log_path(date)?;
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err).with_context(|| format!("deleting {}", path.display())),
+    }
 }
 
 pub fn save_summary(date: NaiveDate, body: &str) -> Result<PathBuf> {

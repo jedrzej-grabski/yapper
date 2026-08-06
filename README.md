@@ -113,6 +113,7 @@ Pick one at setup, change it later with `yapper config`:
 | `^P` | edit the system prompt |
 | `^Y` | copy the summary |
 | `^K` | post it to Slack (asks first) |
+| `^X` | throw it all up — clears today's yaps (asks first) |
 | `Tab` | switch between notes and summary |
 | `^W` / `^U` | delete a word / the line |
 | `?` | help |
@@ -130,6 +131,13 @@ yapper config --show                            # where everything lives
 ```
 
 `yapper summarize --post` sends straight to Slack. It cannot be unsent.
+
+## When a day ends
+
+At 5 am, not midnight. A yap logged at 00:12 belongs to the evening it came
+from: it stays in that day's feed, `yapper summarize` includes it, and the next
+day's session starts clean. A TUI session also keeps the day it opened on, so
+working past midnight never splits your notes in two.
 
 ## Where things live
 
