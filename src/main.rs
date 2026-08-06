@@ -1,5 +1,6 @@
 mod clip;
 mod config;
+mod day;
 mod harvest;
 mod onboarding;
 mod paths;
@@ -9,7 +10,7 @@ mod summary;
 mod ui;
 
 use anyhow::{Context, Result};
-use chrono::{Local, NaiveDate};
+use chrono::NaiveDate;
 use clap::{Parser, Subcommand};
 use tokio::sync::mpsc;
 
@@ -87,8 +88,10 @@ async fn main() -> Result<()> {
     }
 }
 
+/// The workday, not the calendar day: before 5am this is still "yesterday", so
+/// late-night yaps and summaries stay with the evening they belong to.
 fn today() -> NaiveDate {
-    Local::now().date_naive()
+    day::today()
 }
 
 /// The TUI is useless without a backend, so first run drops into setup.
@@ -105,7 +108,7 @@ fn log(text: &str) -> Result<()> {
         anyhow::bail!("nothing to log");
     }
     let entry = store::Entry::now(text);
-    store::append(&entry)?;
+    store::append(&entry, today())?;
     println!("swallowed: {text}");
     Ok(())
 }

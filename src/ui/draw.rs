@@ -26,6 +26,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     match app.screen {
         Screen::Help => draw_help(frame, area),
         Screen::ConfirmPost => draw_confirm(frame, app, area),
+        Screen::ConfirmClear => draw_confirm_clear(frame, app, area),
         _ => {}
     }
 }
@@ -240,7 +241,7 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
 
     let keys = match app.screen {
         Screen::Summary => " ^Y copy · ^K post to Slack · ^S save · ^R redo · ^P prompt · Tab back",
-        _ => " Enter feed it · ^S summarise · ^P prompt · ? help · ^C quit",
+        _ => " Enter feed it · ^S summarise · ^X throw up · ^P prompt · ? help · ^C quit",
     };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(keys, Style::new().fg(DIM)))),
@@ -303,6 +304,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         help_key("^P", "edit the system prompt"),
         help_key("^Y", "copy the summary"),
         help_key("^K", "post it to Slack"),
+        help_key("^X", "throw it all up — clears today's yaps"),
         help_key("^W / ^U", "delete a word / the line"),
         help_key("↑ ↓", "scroll"),
         help_key("Tab", "switch between notes and summary"),
@@ -362,6 +364,40 @@ fn draw_confirm(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Clear, panel);
     frame.render_widget(
         Paragraph::new(lines).block(Block::bordered().border_style(Style::new().fg(MORSEL))),
+        panel,
+    );
+}
+
+fn draw_confirm_clear(frame: &mut Frame, app: &App, area: Rect) {
+    let count = app.entries.len();
+    let lines = vec![
+        Line::default(),
+        Line::from(Span::styled(
+            "  Throw it all up?",
+            Style::new().fg(BAD).add_modifier(Modifier::BOLD),
+        )),
+        Line::default(),
+        Line::from(Span::styled(
+            format!(
+                "  The frog empties its belly: {} from today, gone for good.",
+                plural(count, "yap")
+            ),
+            Style::new().fg(DIM),
+        )),
+        Line::default(),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled("y", Style::new().fg(BAD).add_modifier(Modifier::BOLD)),
+            Span::raw(" throw up   "),
+            Span::styled("any other key", Style::new().fg(DIM)),
+            Span::raw(" cancel"),
+        ]),
+        Line::default(),
+    ];
+    let panel = centred(area, 64, lines.len() as u16 + 2);
+    frame.render_widget(Clear, panel);
+    frame.render_widget(
+        Paragraph::new(lines).block(Block::bordered().border_style(Style::new().fg(BAD))),
         panel,
     );
 }
@@ -551,6 +587,16 @@ mod tests {
         println!("\n{out}\n");
         assert!(out.contains("Slack-ready"), "{out}");
         assert!(out.contains("timezone bug in the export job"), "{out}");
+    }
+
+    #[test]
+    fn renders_the_clear_confirmation() {
+        let mut app = app_with_entries();
+        app.screen = Screen::ConfirmClear;
+        let out = render(&mut app, 84, 28);
+        println!("\n{out}\n");
+        assert!(out.contains("Throw it all up?"), "{out}");
+        assert!(out.contains("2 yaps"), "{out}");
     }
 
     #[test]
