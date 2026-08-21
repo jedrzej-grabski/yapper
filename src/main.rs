@@ -1,6 +1,7 @@
 mod clip;
 mod config;
 mod day;
+mod desktop;
 mod harvest;
 mod onboarding;
 mod paths;
@@ -48,7 +49,7 @@ enum Which {
         #[arg(long)]
         post: bool,
     },
-    /// Show what yapper found in your Claude Code transcripts.
+    /// Show what yapper found in your Claude Code and Claude Desktop sessions.
     Harvest {
         /// Which day, as YYYY-MM-DD. Defaults to today.
         #[arg(long)]
@@ -123,7 +124,7 @@ async fn summarize(date: NaiveDate, copy: bool, post: bool) -> Result<()> {
     let system = config::load_system_prompt()?;
     let (entries, digest) = summary::gather(&config, date)?;
     if entries.is_empty() && digest.is_empty() {
-        anyhow::bail!("nothing recorded for {date} — no notes and no Claude Code sessions");
+        anyhow::bail!("nothing recorded for {date} — no notes and no Claude sessions");
     }
     let user = summary::build_prompt(date, &entries, &digest);
 
@@ -177,7 +178,12 @@ fn show_harvest(date: NaiveDate, all: bool) -> Result<()> {
     } else {
         config.repo_filter()
     };
-    let digest = harvest::harvest(&config.claude_projects()?, date, &filter)?;
+    let digest = harvest::everything(
+        &config.claude_projects()?,
+        &config.claude_desktop()?,
+        date,
+        &filter,
+    )?;
     println!(
         "{date}: {} sessions, {} prompts ({} transcripts read)",
         digest.sessions.len(),
@@ -197,10 +203,11 @@ fn show_harvest(date: NaiveDate, all: bool) -> Result<()> {
             .map(|b| format!(" on {b}"))
             .unwrap_or_default();
         println!(
-            "\n{} {}{}",
+            "\n{} {}{}  [{}]",
             session.first_at.format("%H:%M"),
             session.project,
-            branch
+            branch,
+            session.source.label()
         );
         if let Some(title) = &session.title {
             println!("  {title}");
@@ -254,6 +261,10 @@ fn show_config() -> Result<()> {
             println!(
                 "transcripts     {}",
                 paths::abbreviate(&config.claude_projects()?)
+            );
+            println!(
+                "desktop         {}",
+                paths::abbreviate(&config.claude_desktop()?)
             );
         }
     }

@@ -24,10 +24,29 @@ use crate::paths;
 /// Long prompts get clipped; a digest is meant to convey intent, not replay it.
 const MAX_PROMPT_CHARS: usize = 600;
 /// Guards against one runaway session dominating the whole summary.
-const MAX_PROMPTS_PER_SESSION: usize = 40;
+pub(crate) const MAX_PROMPTS_PER_SESSION: usize = 40;
+
+/// Where a session came from. The two read differently — a Claude Code session is
+/// scoped to a repo and branch, a Claude Desktop one usually is not — so a brief
+/// should not treat them alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    ClaudeCode,
+    ClaudeDesktop,
+}
+
+impl Source {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "Claude Code",
+            Self::ClaudeDesktop => "Claude Desktop",
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Session {
+    pub source: Source,
     pub project: String,
     /// The raw working directory, kept so a filter can be applied to it.
     pub cwd: Option<String>,
@@ -54,6 +73,34 @@ impl Digest {
     pub fn is_empty(&self) -> bool {
         self.sessions.is_empty()
     }
+
+    pub fn sessions_from(&self, source: Source) -> impl Iterator<Item = &Session> {
+        self.sessions
+            .iter()
+            .filter(move |session| session.source == source)
+    }
+
+    /// Folds another harvest of the same day into this one, keeping the combined
+    /// sessions in the time order the rest of the app relies on.
+    pub fn absorb(&mut self, other: Digest) {
+        self.sessions.extend(other.sessions);
+        self.files_scanned += other.files_scanned;
+        self.filtered_out += other.filtered_out;
+        self.sessions.sort_by_key(|session| session.first_at);
+    }
+}
+
+/// Everything yapper can read for one day: Claude Code transcripts and Claude
+/// Desktop agent-mode sessions, folded into a single digest.
+pub fn everything(
+    projects_dir: &Path,
+    desktop_dir: &Path,
+    date: NaiveDate,
+    filter: &Filter,
+) -> Result<Digest> {
+    let mut digest = harvest(projects_dir, date, filter)?;
+    digest.absorb(crate::desktop::harvest(desktop_dir, date, filter)?);
+    Ok(digest)
 }
 
 /// Restricts the harvest to chosen repositories, so unrelated work — side
@@ -133,7 +180,7 @@ struct Origin {
 }
 
 #[derive(Deserialize)]
-struct Message {
+pub(crate) struct Message {
     content: Option<Content>,
 }
 
@@ -304,6 +351,7 @@ fn read_session(path: &Path, date: NaiveDate) -> Option<Session> {
     }
 
     Some(Session {
+        source: Source::ClaudeCode,
         project: project_label(cwd.as_deref(), path),
         cwd,
         branch,
@@ -319,7 +367,9 @@ fn parse_timestamp(raw: &str) -> Option<DateTime<Local>> {
         .map(|at| at.with_timezone(&Local))
 }
 
-fn extract_text(message: Message) -> Option<String> {
+/// Message content arrives either as a bare string or as typed blocks. Anything
+/// that is not text — tool results, images — contributes nothing.
+pub(crate) fn extract_text(message: Message) -> Option<String> {
     match message.content? {
         Content::Text(text) => Some(text),
         Content::Blocks(blocks) => {
@@ -336,7 +386,7 @@ fn extract_text(message: Message) -> Option<String> {
 
 /// Strips the machinery Claude Code wraps around prompts, then collapses the
 /// result to a single readable line.
-fn clean(raw: &str) -> String {
+pub(crate) fn clean(raw: &str) -> String {
     let mut text = raw.to_string();
     for tag in [
         "system-reminder",
@@ -386,22 +436,8 @@ fn truncate(text: &str, limit: usize) -> String {
 /// Turns a working directory into something worth reading in a summary:
 /// `/Users/jed/Repositories/Delve/platform` becomes `Delve/platform`.
 fn project_label(cwd: Option<&str>, transcript: &Path) -> String {
-    if let Some(cwd) = cwd.filter(|c| !c.is_empty()) {
-        let path = Path::new(cwd);
-        let display = paths::abbreviate(path);
-        let trimmed = display
-            .strip_prefix("~/")
-            .unwrap_or(&display)
-            .trim_start_matches('/');
-        let without_root = trimmed
-            .strip_prefix("Repositories/")
-            .or_else(|| trimmed.strip_prefix("repos/"))
-            .or_else(|| trimmed.strip_prefix("src/"))
-            .unwrap_or(trimmed);
-        if !without_root.is_empty() {
-            return without_root.to_string();
-        }
-        return display;
+    if let Some(label) = cwd.and_then(label_cwd) {
+        return label;
     }
     // No cwd recorded: fall back to the slugified directory name.
     transcript
@@ -411,9 +447,32 @@ fn project_label(cwd: Option<&str>, transcript: &Path) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
+/// Turns a working directory into a short label, or `None` when there is nothing
+/// to work from. Shared with the Claude Desktop harvest so both read alike.
+pub(crate) fn label_cwd(cwd: &str) -> Option<String> {
+    if cwd.is_empty() {
+        return None;
+    }
+    let display = paths::abbreviate(Path::new(cwd));
+    let trimmed = display
+        .strip_prefix("~/")
+        .unwrap_or(&display)
+        .trim_start_matches('/');
+    let without_root = trimmed
+        .strip_prefix("Repositories/")
+        .or_else(|| trimmed.strip_prefix("repos/"))
+        .or_else(|| trimmed.strip_prefix("src/"))
+        .unwrap_or(trimmed);
+    if without_root.is_empty() {
+        return Some(display);
+    }
+    Some(without_root.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Timelike;
 
     #[test]
     fn strips_wrapped_machinery() {
@@ -521,6 +580,48 @@ mod tests {
         // It cannot be placed, so guessing would risk leaking unrelated work.
         assert!(!Filter::new(["Delve"]).accepts(None));
         assert!(!Filter::new(["Delve"]).accepts(Some("")));
+    }
+
+    fn at(hour: u32, source: Source) -> Session {
+        Session {
+            source,
+            project: source.label().to_string(),
+            cwd: None,
+            branch: None,
+            title: None,
+            prompts: vec!["a prompt".to_string()],
+            first_at: Local
+                .with_ymd_and_hms(2026, 8, 5, hour, 0, 0)
+                .single()
+                .expect("a real local time"),
+        }
+    }
+
+    /// The two harvests are read separately but the day is one timeline, so a
+    /// desktop session at noon belongs between the morning and evening ones.
+    #[test]
+    fn absorbing_a_harvest_interleaves_it_by_time() {
+        let mut code = Digest {
+            sessions: vec![at(9, Source::ClaudeCode), at(17, Source::ClaudeCode)],
+            files_scanned: 3,
+            filtered_out: 1,
+        };
+        code.absorb(Digest {
+            sessions: vec![at(12, Source::ClaudeDesktop)],
+            files_scanned: 2,
+            filtered_out: 4,
+        });
+
+        let hours: Vec<u32> = code
+            .sessions
+            .iter()
+            .map(|session| session.first_at.hour())
+            .collect();
+        assert_eq!(hours, vec![9, 12, 17]);
+        assert_eq!(code.files_scanned, 5);
+        assert_eq!(code.filtered_out, 5);
+        assert_eq!(code.sessions_from(Source::ClaudeDesktop).count(), 1);
+        assert_eq!(code.prompt_count(), 3);
     }
 
     #[test]

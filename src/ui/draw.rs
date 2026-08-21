@@ -131,7 +131,7 @@ fn draw_feed(frame: &mut Frame, app: &mut App, area: Rect) {
                 Style::new().fg(DIM),
             )),
             Line::from(Span::styled(
-                "  Short and specific beats tidy. It reads your Claude Code sessions too.",
+                "  Short and specific beats tidy. It reads your Claude sessions too.",
                 Style::new().fg(DIM),
             )),
         ]));
@@ -296,7 +296,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         Line::default(),
         Line::from("  Leave this open. Whenever you do something, type a sentence"),
         Line::from("  and press Enter. The frog eats it. At the end of the day it"),
-        Line::from("  reads your notes plus the Claude Code sessions you ran and"),
+        Line::from("  reads your notes plus the Claude sessions you ran and"),
         Line::from("  spits out a Slack-ready summary."),
         Line::default(),
         help_key("Enter", "feed the frog"),
