@@ -46,8 +46,10 @@ async fn event_loop(terminal: &mut ratatui::DefaultTerminal, config: Config) -> 
     });
 
     // Count today's sessions up front so the panel is populated on first paint.
-    if let Ok(dir) = app.config.claude_projects() {
-        if let Ok(digest) = crate::harvest::harvest(&dir, app.date, &app.config.repo_filter()) {
+    if let (Ok(projects), Ok(desktop)) = (app.config.claude_projects(), app.config.claude_desktop())
+    {
+        let filter = app.config.repo_filter();
+        if let Ok(digest) = crate::harvest::everything(&projects, &desktop, app.date, &filter) {
             app.set_sessions(&digest);
         }
     }

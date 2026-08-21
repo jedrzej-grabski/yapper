@@ -54,6 +54,16 @@ pub fn default_claude_projects_dir() -> Result<PathBuf> {
     Ok(home()?.join(".claude").join("projects"))
 }
 
+/// Where Claude Desktop keeps one directory per agent-mode session. macOS only —
+/// elsewhere the path simply will not exist and the harvest comes back empty.
+pub fn default_claude_desktop_dir() -> Result<PathBuf> {
+    Ok(home()?
+        .join("Library")
+        .join("Application Support")
+        .join("Claude")
+        .join("local-agent-mode-sessions"))
+}
+
 /// Renders a path for display, collapsing the home directory to `~`.
 pub fn abbreviate(path: &std::path::Path) -> String {
     let Ok(home) = home() else {

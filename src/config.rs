@@ -39,6 +39,9 @@ pub struct Config {
     /// Overrides the directory yapper scans for Claude Code transcripts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claude_projects_dir: Option<PathBuf>,
+    /// Overrides the directory yapper scans for Claude Desktop agent-mode sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_desktop_dir: Option<PathBuf>,
     /// Repositories worth summarising. Empty means everything you worked on.
     #[serde(default)]
     pub only_repos: Vec<String>,
@@ -62,6 +65,7 @@ impl Default for Config {
             anthropic_api_key: None,
             slack_webhook_url: None,
             claude_projects_dir: None,
+            claude_desktop_dir: None,
             only_repos: Vec::new(),
             save_summaries: true,
         }
@@ -112,6 +116,13 @@ impl Config {
         match &self.claude_projects_dir {
             Some(dir) => Ok(dir.clone()),
             None => paths::default_claude_projects_dir(),
+        }
+    }
+
+    pub fn claude_desktop(&self) -> Result<PathBuf> {
+        match &self.claude_desktop_dir {
+            Some(dir) => Ok(dir.clone()),
+            None => paths::default_claude_desktop_dir(),
         }
     }
 

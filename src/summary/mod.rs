@@ -63,10 +63,15 @@ pub async fn run(config: Config, system: String, user: String, sink: Sink) {
     sink.finish(result);
 }
 
-/// Gathers everything a summary needs for `date`: your notes plus the transcript
+/// Gathers everything a summary needs for `date`: your notes plus the session
 /// digest. File reads are blocking, so this is the piece to run off the UI thread.
 pub fn gather(config: &Config, date: NaiveDate) -> Result<(Vec<Entry>, Digest)> {
     let entries = crate::store::load(date)?;
-    let digest = crate::harvest::harvest(&config.claude_projects()?, date, &config.repo_filter())?;
+    let digest = crate::harvest::everything(
+        &config.claude_projects()?,
+        &config.claude_desktop()?,
+        date,
+        &config.repo_filter(),
+    )?;
     Ok((entries, digest))
 }
